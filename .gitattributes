@@ -1,0 +1,25 @@
+# The distributed archive holds only src/, LICENSE, README.md, composer.json and docs/CHANGELOG.md.
+/.cursor           export-ignore
+/.cursorignore     export-ignore
+/.dockerignore     export-ignore
+/.editorconfig     export-ignore
+/.gitattributes    export-ignore
+/.githooks         export-ignore
+/.github           export-ignore
+/.gitignore        export-ignore
+/.php-cs-fixer.dist.php export-ignore
+/.scripts          export-ignore
+/.specify          export-ignore
+/CODE_OF_CONDUCT.md export-ignore
+/Dockerfile        export-ignore
+/Makefile          export-ignore
+/composer.lock     export-ignore
+/docker-compose.yml export-ignore
+/docs/*            export-ignore
+/docs/CHANGELOG.md -export-ignore
+/igor.json         export-ignore
+/phpstan.neon.dist export-ignore
+/phpunit.xml.dist  export-ignore
+/rector.php        export-ignore
+/specs             export-ignore
+/tests             export-ignore
