@@ -8,8 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[0.1.0] - 2026-12-27](#010---2026-12-27)
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-27
 
 First release (0.1.0): the credential health contract of Symfony Beacon spec 331 (block D), shared by kits and hosts.
 
