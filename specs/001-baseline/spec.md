@@ -18,7 +18,7 @@ depends on nothing but PHP.
 
 **Acceptance**: **Given** a kit reporter, **When** the host calls `report()`, **Then** it gets one
 `CredentialHealthReport` per credential (configured or not), each unique by `identity()`, with no secret, URL or
-personal data; **Given** a label containing `@`, `://` or a secret-shaped value, **Then** the constructor throws
+personal data; **Given** a label containing `@`, `//` or a secret-shaped value, **Then** the constructor throws
 `InvalidCredentialHealthReport` with a fixed message.
 
 ### User Story 2 — The host aggregates safely (Priority: P1)
@@ -41,7 +41,7 @@ and the broken kit is listed as unavailable; **Given** two reports with the same
 - **FR-001**: `CredentialHealthReporterInterface::report()` is stateless, makes no outbound call, has bounded cost,
   never filters by the current user and never throws for a broken credential.
 - **FR-002**: `CredentialHealthReport` validates every field (README / USAGE "Validation rules"), normalises dates to
-  UTC seconds, and refuses labels with `@`, `://`, control characters or secret-shaped values.
+  UTC seconds, and refuses labels with `@`, `//`, control characters or secret-shaped values.
 - **FR-003**: `lastOutcomeFailed()` is true when the failure is at least as recent as the last success (failure wins a
   tie) or there is no success.
 - **FR-004**: `CredentialStatus` has six cases including `expired`; enum values are stable.

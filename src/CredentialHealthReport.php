@@ -6,7 +6,9 @@ namespace Nowo\CredentialHealthContract;
 
 use DateTimeImmutable;
 use Nowo\CredentialHealthContract\Internal\Guard;
+use SensitiveParameter;
 
+use function count;
 use function is_int;
 use function is_string;
 use function preg_match;
@@ -46,18 +48,23 @@ final readonly class CredentialHealthReport
     /** manageRoute: a route name, never a URL or a path. */
     public const ROUTE_PATTERN = '/^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}$/';
 
+    /** Maximum number of manage route parameters. */
+    public const ROUTE_PARAMETERS_MAX = 16;
+
     /** Maximum length in bytes of a string manage route parameter value. */
     public const ROUTE_PARAMETER_VALUE_MAX = 128;
 
     /**
-     * Best-effort guard on labels and route parameter values (not a secret scanner): well-known secret prefixes
-     * (Slack `xox?-` tokens, PEM blocks, AWS access key ids, `sk_live_`, GitHub `ghp_` tokens, JWTs).
+     * Best-effort guard (not a secret scanner) on labels, keys, failure codes, tenant keys and route parameter values:
+     * well-known secret prefixes (Slack `xox?-` tokens, PEM blocks, AWS access key ids, `sk_live_`, GitHub `ghp_`
+     * tokens, JWTs). Hosts and domain names are not detected.
      */
     public const SECRET_PREFIX_PATTERN = '/xox[a-z]-|-----BEGIN|\b(AKIA|ASIA)[0-9A-Z]{16}\b|\bsk_(live|test)_|\bgh[pousr]_[A-Za-z0-9]|\beyJ[A-Za-z0-9_-]{8,}/';
 
     /**
-     * Best-effort guard: a run of this many or more token characters ([A-Za-z0-9+/=_-]) that contains a digit is
-     * refused as secret-shaped. It also refuses a full GUID: only the last 4 characters of an instance-registered
+     * Best-effort guard on labels, keys, failure codes and route parameter values (not tenant keys, where UUIDs are
+     * legitimate): a run of this many or more token characters ([A-Za-z0-9+/=_-]) that contains a digit is refused as
+     * secret-shaped. It also refuses a full GUID: only the last 4 characters of an instance-registered
      * client id may appear in a label.
      */
     public const SECRET_RUN_MIN = 24;
@@ -85,8 +92,9 @@ final readonly class CredentialHealthReport
      *                               credential. Never a name
      * @param CredentialSource $source where the value currently comes from
      * @param CredentialStatus $status the kit's own verdict (the host may recompute it from the raw fields)
-     * @param string $label redacted human label (`Slack app A0123 · client secret`): constants and public, non-personal
-     *                      ids only. No secret, no e-mail (`@` refused), no URL (`://` refused). The last 4 characters
+     * @param string $label redacted human label (`Slack app A0123 · client secret`): words separated by spaces, built
+     *                      from constants and public, non-personal ids, never from keys. No secret, no e-mail (`@`,
+     *                      `＠`, `﹫` refused), no URL (`//` refused). The last 4 characters
      *                      of a client id only for an app registered by the instance itself, never a tenant's own app
      * @param DateTimeImmutable|null $expiresAt when the value stops working and a person must renew it; null = unknown
      *                                          or never. Not set for short-lived tokens the kit refreshes itself
@@ -107,13 +115,16 @@ final readonly class CredentialHealthReport
      * @throws InvalidCredentialHealthReport when a rule is broken
      */
     public function __construct(
+        #[SensitiveParameter]
         string $key,
         string $kit,
         string $provider,
         public CredentialKind $kind,
+        #[SensitiveParameter]
         ?string $tenantKey,
         public CredentialSource $source,
         public CredentialStatus $status,
+        #[SensitiveParameter]
         string $label,
         ?DateTimeImmutable $expiresAt = null,
         public ?ExpirySource $expirySource = null,
@@ -121,12 +132,14 @@ final readonly class CredentialHealthReport
         ?DateTimeImmutable $lastFailureAt = null,
         public ?FailureCategory $lastFailureCategory = null,
         public ?string $lastFailureStatusClass = null,
+        #[SensitiveParameter]
         public ?string $lastFailureCode = null,
         ?DateTimeImmutable $revokedAt = null,
         public ?string $manageRoute = null,
+        #[SensitiveParameter]
         array $manageRouteParameters = [],
     ) {
-        $this->key       = Guard::id($key, 'The key must match CredentialHealthReport::KEY_PATTERN.');
+        $this->key       = Guard::key($key, 'The key must match CredentialHealthReport::KEY_PATTERN and must not look like a secret.');
         $this->kit       = Guard::id($kit, 'The kit must match CredentialHealthReport::KEY_PATTERN.');
         $this->provider  = Guard::id($provider, 'The provider must match CredentialHealthReport::KEY_PATTERN.');
         $this->tenantKey = Guard::tenantKey($tenantKey);
@@ -168,6 +181,9 @@ final readonly class CredentialHealthReport
         }
         if ($manageRoute === null && $manageRouteParameters !== []) {
             throw new InvalidCredentialHealthReport('manageRouteParameters require manageRoute.');
+        }
+        if (count($manageRouteParameters) > self::ROUTE_PARAMETERS_MAX) {
+            throw new InvalidCredentialHealthReport('At most 16 manage route parameters are allowed.');
         }
         $parameters = [];
         foreach ($manageRouteParameters as $name => $value) {

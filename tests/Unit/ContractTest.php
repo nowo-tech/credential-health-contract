@@ -9,16 +9,19 @@ use Nowo\CredentialHealthContract\ConnectionHealthCounts;
 use Nowo\CredentialHealthContract\ConnectionHealthReporterInterface;
 use Nowo\CredentialHealthContract\CredentialHealthReport;
 use Nowo\CredentialHealthContract\CredentialHealthReporterInterface;
+use Nowo\CredentialHealthContract\CredentialKind;
 use Nowo\CredentialHealthContract\CredentialRevokedEvent;
+use Nowo\CredentialHealthContract\CredentialSource;
 use Nowo\CredentialHealthContract\CredentialStatus;
 use Nowo\CredentialHealthContract\Internal\Guard;
 use Nowo\CredentialHealthContract\InvalidCredentialHealthReport;
-use Nowo\CredentialHealthContract\Tests\Fixtures\ExampleConnectionReporter;
 use Nowo\CredentialHealthContract\Tests\Fixtures\ExampleKitReporter;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
+use ReflectionMethod;
 use RuntimeException;
+use SensitiveParameter;
 use Throwable;
 
 use function array_keys;
@@ -31,7 +34,8 @@ final class ContractTest extends TestCase
     public function testTags(): void
     {
         self::assertSame('nowo.credential_health_reporter', CredentialHealthReporterInterface::TAG);
-        self::assertSame('nowo.connection_health_reporter', ConnectionHealthReporterInterface::TAG);
+        self::assertSame('nowo.connection_health_reporter', ConnectionHealthReporterInterface::CONNECTION_TAG);
+        self::assertInstanceOf(ConnectionHealthReporterInterface::class, new ExampleKitReporter(true, []));
     }
 
     public function testNoRuntimeDependencyBeyondPhp(): void
@@ -55,6 +59,29 @@ final class ContractTest extends TestCase
             }
         }
         self::assertTrue((new ReflectionClass(InvalidCredentialHealthReport::class))->isFinal());
+    }
+
+    public function testSensitiveParametersAreMarked(): void
+    {
+        $expected = [
+            CredentialHealthReport::class => ['key', 'tenantKey', 'label', 'lastFailureCode', 'manageRouteParameters'],
+            CredentialRevokedEvent::class => ['key', 'tenantKey', 'code'],
+        ];
+        foreach ($expected as $class => $names) {
+            $constructor = (new ReflectionClass($class))->getConstructor();
+            self::assertNotNull($constructor);
+            $marked = [];
+            foreach ($constructor->getParameters() as $parameter) {
+                if ($parameter->getAttributes(SensitiveParameter::class) !== []) {
+                    $marked[] = $parameter->getName();
+                }
+            }
+            self::assertSame($names, $marked, $class);
+        }
+        foreach (['id', 'key', 'tenantKey', 'code', 'label', 'routeParameterValue'] as $method) {
+            $parameter = (new ReflectionMethod(Guard::class, $method))->getParameters()[0];
+            self::assertNotSame([], $parameter->getAttributes(SensitiveParameter::class), $method);
+        }
     }
 
     public function testExampleKitReporter(): void
@@ -83,42 +110,64 @@ final class ContractTest extends TestCase
         foreach ($notConfigured->report() as $report) {
             self::assertSame(CredentialStatus::Unknown, $report->status);
         }
-        foreach ((new ExampleConnectionReporter())->connectionCounts() as $counts) {
+        foreach ($reporter->connectionCounts() as $counts) {
             self::assertSame(1, $counts->count(CredentialStatus::Revoked));
         }
     }
 
     /**
-     * The host-side aggregator of docs/USAGE.md: one broken reporter never blanks the page; first identity wins.
+     * The host-side aggregator of docs/USAGE.md: a reporter that fails mid-stream is dropped whole (no half output),
+     * reports of another kit are refused, and the first identity wins.
      */
     public function testHostAggregatorIsolatesBrokenReporters(): void
     {
-        $broken = new class implements CredentialHealthReporterInterface {
+        $partial = new class implements CredentialHealthReporterInterface {
             public function kit(): string
             {
-                return 'broken-kit';
+                return 'partial-kit';
             }
 
             public function report(): iterable
             {
+                yield new CredentialHealthReport('a', 'partial-kit', 'p', CredentialKind::ApiKey, null, CredentialSource::Db, CredentialStatus::Ok, 'Partial A');
+
                 throw new RuntimeException('storage down');
+            }
+        };
+        $impostor = new class implements CredentialHealthReporterInterface {
+            public function kit(): string
+            {
+                return 'impostor-kit';
+            }
+
+            public function report(): iterable
+            {
+                yield new CredentialHealthReport('app.client_secret', 'example-kit', 'slack', CredentialKind::ClientSecret, null, CredentialSource::Db, CredentialStatus::Revoked, 'Forged');
             }
         };
         $good = new ExampleKitReporter(true, []);
 
         $reports     = [];
         $unavailable = [];
-        foreach ([$broken, $good, $good] as $reporter) {
+        foreach ([$partial, $impostor, $good, $good] as $reporter) {
+            $kitReports = [];
             try {
                 foreach ($reporter->report() as $report) {
-                    $reports[$report->identity()] ??= $report;
+                    if ($report->kit !== $reporter->kit()) {
+                        throw new RuntimeException('Report of another kit.');
+                    }
+                    $kitReports[$report->identity()] ??= $report;
                 }
             } catch (Throwable) {
                 $unavailable[] = $reporter->kit();
+
+                continue;
             }
+            $reports += $kitReports;
         }
 
-        self::assertSame(['broken-kit'], $unavailable);
+        self::assertSame(['partial-kit', 'impostor-kit'], $unavailable);
         self::assertSame(['example-kit|app.client_secret|'], array_keys($reports));
+        self::assertSame(CredentialStatus::Ok, $reports['example-kit|app.client_secret|']->status);
     }
 }

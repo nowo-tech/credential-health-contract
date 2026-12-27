@@ -47,7 +47,8 @@ CI runs the tests on PHP 8.2–8.5 plus PHPStan and the style check; all must pa
 Every element here is public API for kits and hosts released independently of this one (README "Versioning"):
 
 - 0.x: a minor may break, with an UPGRADING note and a heads-up to hosts.
-- From 1.0: adding an enum case or an **optional trailing** constructor parameter is a minor; adding an interface
+- From 1.0: a new `CredentialKind`, `FailureCategory` or `ExpirySource` case or an **optional trailing** constructor
+  parameter is a minor; a new `CredentialStatus` or `CredentialSource` case is a major; adding an interface
   method, tightening a validation rule, removing or renaming a case, a field or a method is a major. Enum values never
   change. New capabilities come as new optional interfaces.
 - `Internal\Guard` is not public API.

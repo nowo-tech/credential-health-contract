@@ -71,6 +71,11 @@ final class ConnectionHealthCountsTest extends TestCase
         yield 'keys not a list' => ['mail-kit', 'k', 'p', ['a' => 'x'], $t, [], 'credentialKeys must be a list'];
         yield 'key not a string' => ['mail-kit', 'k', 'p', [1], $t, [], 'A credential key must match'];
         yield 'key invalid' => ['mail-kit', 'k', 'p', ['App'], $t, [], 'A credential key must match'];
+        yield 'key secret' => ['mail-kit', 'k', 'p', ['xoxb-1'], $t, [], 'A credential key must match'];
+        yield 'keys duplicated' => ['mail-kit', 'k', 'p', ['app.secret', 'app.secret'], $t, [], 'must not contain duplicates'];
+        yield 'tenant key e-mail' => ['mail-kit', 'k', 'p', [], $t, ['ops@example.com' => $t], 'tenant key'];
+        yield 'tenant key url' => ['mail-kit', 'k', 'p', [], $t, ['https://x' => $t], 'tenant key'];
+        yield 'tenant key padded' => ['mail-kit', 'k', 'p', [], $t, [' org' => $t], 'tenant key'];
         yield 'tally missing case' => ['mail-kit', 'k', 'p', [], ['ok' => 1, 'warning' => 0, 'expired' => 0, 'failing' => 0, 'revoked' => 0], [], 'A tally must have'];
         yield 'tally extra key' => ['mail-kit', 'k', 'p', [], $t + ['paused' => 1], [], 'A tally must have'];
         yield 'tally wrong key' => ['mail-kit', 'k', 'p', [], ['ok' => 1, 'warning' => 0, 'expired' => 0, 'failing' => 0, 'revoked' => 0, 'healthy' => 0], [], 'A tally must have'];

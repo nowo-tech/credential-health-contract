@@ -8,16 +8,19 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Nowo\CredentialHealthContract\CredentialHealthReport;
 use Nowo\CredentialHealthContract\InvalidCredentialHealthReport;
+use SensitiveParameter;
 
 use function preg_match;
 use function preg_match_all;
 use function str_contains;
 use function strlen;
+use function trim;
 
 /**
  * Shared, stateless checks of the package's value objects. Not part of the public API: it may change in any release.
  *
- * Every refusal is an InvalidCredentialHealthReport with a fixed message that never contains the refused value.
+ * Every refusal is an InvalidCredentialHealthReport with a fixed message that never contains the refused value; the
+ * checked values are marked #[SensitiveParameter] so they never show in a stack trace either.
  *
  * @internal
  *
@@ -26,10 +29,15 @@ use function strlen;
  */
 final class Guard
 {
+    /** "@", FULLWIDTH COMMERCIAL AT (U+FF20), SMALL COMMERCIAL AT (U+FE6B). */
+    private const AT_SIGNS = ['@', "\u{FF20}", "\u{FE6B}"];
+
     /**
+     * kit and provider ids.
+     *
      * @throws InvalidCredentialHealthReport
      */
-    public static function id(string $value, string $message): string
+    public static function id(#[SensitiveParameter] string $value, string $message): string
     {
         if (preg_match(CredentialHealthReport::KEY_PATTERN, $value) !== 1) {
             throw new InvalidCredentialHealthReport($message);
@@ -39,12 +47,36 @@ final class Guard
     }
 
     /**
+     * Credential keys: an id that must not look like a secret either (a key is never derived from the value).
+     *
      * @throws InvalidCredentialHealthReport
      */
-    public static function tenantKey(?string $value): ?string
+    public static function key(#[SensitiveParameter] string $value, string $message): string
     {
-        if ($value !== null && preg_match(CredentialHealthReport::TENANT_KEY_PATTERN, $value) !== 1) {
-            throw new InvalidCredentialHealthReport('The tenant key must be 1 to 64 printable ASCII characters.');
+        if (preg_match(CredentialHealthReport::KEY_PATTERN, $value) !== 1 || self::looksLikeASecret($value)) {
+            throw new InvalidCredentialHealthReport($message);
+        }
+
+        return $value;
+    }
+
+    /**
+     * Opaque tenant key: printable ASCII, no surrounding whitespace, no e-mail, no URL or path, no secret prefix.
+     * No long-run rule: UUID tenant keys are legitimate.
+     *
+     * @throws InvalidCredentialHealthReport
+     */
+    public static function tenantKey(#[SensitiveParameter] ?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        if (preg_match(CredentialHealthReport::TENANT_KEY_PATTERN, $value) !== 1
+            || trim($value) !== $value
+            || self::hasAtSign($value)
+            || str_contains($value, '//')
+            || preg_match(CredentialHealthReport::SECRET_PREFIX_PATTERN, $value) === 1) {
+            throw new InvalidCredentialHealthReport('The tenant key must be 1 to 64 printable ASCII characters, without surrounding whitespace, "@", "//" or a secret prefix.');
         }
 
         return $value;
@@ -53,9 +85,9 @@ final class Guard
     /**
      * @throws InvalidCredentialHealthReport
      */
-    public static function code(?string $value): ?string
+    public static function code(#[SensitiveParameter] ?string $value): ?string
     {
-        if ($value !== null && preg_match(CredentialHealthReport::CODE_PATTERN, $value) !== 1) {
+        if ($value !== null && (preg_match(CredentialHealthReport::CODE_PATTERN, $value) !== 1 || self::looksLikeASecret($value))) {
             throw new InvalidCredentialHealthReport('The failure code must be a provider machine code of 1 to 64 characters [A-Za-z0-9_.:-].');
         }
 
@@ -67,16 +99,16 @@ final class Guard
      *
      * @throws InvalidCredentialHealthReport
      */
-    public static function label(string $value): string
+    public static function label(#[SensitiveParameter] string $value): string
     {
         if (preg_match('/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]{1,' . CredentialHealthReport::LABEL_MAX . '}$/u', $value) !== 1) {
             throw new InvalidCredentialHealthReport('The label must be 1 to 120 characters of valid UTF-8 without control characters.');
         }
-        if (str_contains($value, '@')) {
+        if (self::hasAtSign($value)) {
             throw new InvalidCredentialHealthReport('The label must not contain "@" (no e-mail address or account handle).');
         }
-        if (str_contains($value, '://')) {
-            throw new InvalidCredentialHealthReport('The label must not contain "://" (no URL).');
+        if (str_contains($value, '//')) {
+            throw new InvalidCredentialHealthReport('The label must not contain "//" (no URL).');
         }
         if (self::looksLikeASecret($value)) {
             throw new InvalidCredentialHealthReport('The label looks like it contains a secret, a token or a full identifier.');
@@ -86,18 +118,19 @@ final class Guard
     }
 
     /**
-     * Free-text values that may be shown or logged: no control characters, no e-mail, no URL, nothing secret-shaped.
+     * Values that may be shown or logged: not empty, no control characters, no e-mail, no URL, nothing secret-shaped.
      *
      * @throws InvalidCredentialHealthReport
      */
-    public static function routeParameterValue(string $value): string
+    public static function routeParameterValue(#[SensitiveParameter] string $value): string
     {
-        if (strlen($value) > CredentialHealthReport::ROUTE_PARAMETER_VALUE_MAX
+        if ($value === ''
+            || strlen($value) > CredentialHealthReport::ROUTE_PARAMETER_VALUE_MAX
             || preg_match('/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u', $value) !== 1
-            || str_contains($value, '@')
-            || str_contains($value, '://')
+            || self::hasAtSign($value)
+            || str_contains($value, '//')
             || self::looksLikeASecret($value)) {
-            throw new InvalidCredentialHealthReport('A manage route parameter value is not allowed (at most 128 bytes, no control character, e-mail, URL or secret-shaped value).');
+            throw new InvalidCredentialHealthReport('A manage route parameter value is not allowed (1 to 128 bytes, no control character, e-mail, URL or secret-shaped value).');
         }
 
         return $value;
@@ -113,6 +146,17 @@ final class Guard
         }
 
         return (new DateTimeImmutable('@' . $value->getTimestamp()))->setTimezone(new DateTimeZone('UTC'));
+    }
+
+    private static function hasAtSign(string $value): bool
+    {
+        foreach (self::AT_SIGNS as $sign) {
+            if (str_contains($value, $sign)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function looksLikeASecret(string $value): bool

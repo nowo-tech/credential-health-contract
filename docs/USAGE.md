@@ -44,6 +44,8 @@ use Nowo\CredentialHealthContract\CredentialKind;
 use Nowo\CredentialHealthContract\CredentialSource;
 use Nowo\CredentialHealthContract\CredentialStatus;
 use Nowo\CredentialHealthContract\FailureCategory;
+use Nowo\CredentialHealthContract\InvalidCredentialHealthReport;
+use Psr\Log\LoggerInterface;
 
 final readonly class SlackCredentialHealthReporter implements CredentialHealthReporterInterface
 {
@@ -54,6 +56,7 @@ final readonly class SlackCredentialHealthReporter implements CredentialHealthRe
         private SlackAppConfigProvider $appConfig,         // the kit's own services
         private InstallationHealthReader $installations,   // one grouped SELECT, yields rows
         private ClockInterface $clock,
+        private LoggerInterface $logger,
     ) {
     }
 
@@ -66,7 +69,7 @@ final readonly class SlackCredentialHealthReporter implements CredentialHealthRe
     {
         $config = $this->appConfig->current(); // db / env / none, no secret leaves the kit
 
-        yield new CredentialHealthReport(
+        $app = fn (string $label): CredentialHealthReport => new CredentialHealthReport(
             key: 'app.client_secret',
             kit: $this->kit(),
             provider: 'slack',
@@ -78,34 +81,50 @@ final readonly class SlackCredentialHealthReporter implements CredentialHealthRe
                 'env' => CredentialStatus::Warning,
                 default => CredentialStatus::Ok,
             },
-            // The instance's own app id is public: it may appear. A tenant's own app id may not.
-            label: 'Slack app ' . $config->appId . ' · client secret',
+            label: $label,
             manageRoute: 'nowo_slack_kit_admin_app',
         );
+        try {
+            // The instance's own app id is public: it may appear. A tenant's own app id may not.
+            yield $app('Slack app ' . $config->appId . ' · client secret');
+        } catch (InvalidCredentialHealthReport) {
+            yield $app('Slack app · client secret'); // stored id refused: fall back to a constant label
+        }
 
         foreach ($this->installations->rows() as $row) { // generator: thousands of workspaces stay cheap
-            $category = $row->lastFailureCategory !== null
-                ? (FailureCategory::tryFrom($row->lastFailureCategory) ?? FailureCategory::Other)
-                : null;
-
-            yield new CredentialHealthReport(
-                key: 'workspace.bot_token',
-                kit: $this->kit(),
-                provider: 'slack',
-                kind: CredentialKind::OAuthToken,
-                tenantKey: $row->ownerScope,         // the opaque key the host gave the kit; null = default install
-                source: CredentialSource::Db,
-                status: $this->status($row, $category),
-                label: 'Slack workspace · bot token', // never the workspace name or domain
-                lastSuccessAt: $row->lastSuccessAt,
-                lastFailureAt: $category !== null ? $row->lastFailureAt : null,
-                lastFailureCategory: $category,
-                lastFailureStatusClass: $category !== null ? $row->lastFailureStatusClass : null, // '4xx', '5xx', 'none'
-                lastFailureCode: $category !== null && in_array($row->lastFailureCode, self::CODES, true) ? $row->lastFailureCode : null,
-                revokedAt: $row->revokedAt,
-                manageRoute: 'nowo_slack_kit_admin_installations',
-            );
+            try {
+                yield $this->installationReport($row);
+            } catch (InvalidCredentialHealthReport) {
+                // One bad row (say, an invalid stored owner scope) must not cost the whole report. Log a fixed
+                // message with the row id only, never the refused value.
+                $this->logger->warning('Slack installation skipped from credential health.', ['installation' => $row->id]);
+            }
         }
+    }
+
+    private function installationReport(InstallationHealthRow $row): CredentialHealthReport
+    {
+        $category = $row->lastFailureCategory !== null
+            ? (FailureCategory::tryFrom($row->lastFailureCategory) ?? FailureCategory::Other)
+            : null;
+
+        return new CredentialHealthReport(
+            key: 'workspace.bot_token',
+            kit: $this->kit(),
+            provider: 'slack',
+            kind: CredentialKind::OAuthToken,
+            tenantKey: $row->ownerScope,         // the opaque key the host gave the kit; null = default install
+            source: CredentialSource::Db,
+            status: $this->status($row, $category),
+            label: 'Slack workspace · bot token', // never the workspace name or domain
+            lastSuccessAt: $row->lastSuccessAt,
+            lastFailureAt: $category !== null ? $row->lastFailureAt : null,
+            lastFailureCategory: $category,
+            lastFailureStatusClass: $category !== null ? $row->lastFailureStatusClass : null, // '4xx', '5xx', 'none'
+            lastFailureCode: $category !== null && in_array($row->lastFailureCode, self::CODES, true) ? $row->lastFailureCode : null,
+            revokedAt: $row->revokedAt,
+            manageRoute: 'nowo_slack_kit_admin_installations',
+        );
     }
 
     private function status(InstallationHealthRow $row, ?FailureCategory $category): CredentialStatus
@@ -130,6 +149,14 @@ final readonly class SlackCredentialHealthReporter implements CredentialHealthRe
 }
 ```
 
+Labels are display text: words separated by spaces, built from constants and public, non-personal ids, never from
+keys (`Slack workspace · bot token`, not `workspace.bot_token`). Catch `InvalidCredentialHealthReport` per row: fall
+back to a constant label when a stored id is refused, or skip the row (logging its id only), so one bad row never
+breaks the whole report.
+
+A credential that was revoked and whose value the kit then deleted keeps its stored source (`db` or `env`) with
+status `revoked`; `source: none` means "never configured", not "withdrawn".
+
 `CredentialHealthReport` refuses inconsistent data (see [Validation rules](#validation-rules)): pass
 `lastFailureCategory` exactly when `lastFailureAt` is set, `expirySource` exactly when `expiresAt` is set, and
 `revokedAt` only with status `revoked`. Dates may be in any time zone; the report normalises them to UTC seconds.
@@ -147,7 +174,7 @@ if ($config['health']['enabled']) {
     $container->registerForAutoconfiguration(CredentialHealthReporterInterface::class)
         ->addTag(CredentialHealthReporterInterface::TAG);
     $container->registerForAutoconfiguration(ConnectionHealthReporterInterface::class)
-        ->addTag(ConnectionHealthReporterInterface::TAG);
+        ->addTag(ConnectionHealthReporterInterface::CONNECTION_TAG);
 }
 ```
 
@@ -232,9 +259,8 @@ hourly run.
 ### Connection counts (optional)
 
 Per-person credentials (delegated mailbox tokens, personal ClickUp tokens, user OAuth links) are **never** reported one
-by one. A kit that owns such rows implements `ConnectionHealthReporterInterface` with one grouped query per kind, in
-a **separate class** from its credential reporter (both interfaces declare a `TAG` constant, so PHP refuses a class
-that implements both):
+by one. A kit that owns such rows implements `ConnectionHealthReporterInterface` with one grouped query per kind (the
+same class may also implement `CredentialHealthReporterInterface`: the tags are `TAG` and `CONNECTION_TAG`):
 
 ```php
 use Nowo\CredentialHealthContract\ConnectionHealthCounts;
@@ -272,8 +298,9 @@ final readonly class MailboxConnectionHealthReporter implements ConnectionHealth
 ### The aggregator
 
 One service, shared by the page and the hourly check. Per call it iterates every reporter, isolates failures (one
-broken kit shows as "reporter unavailable", never blanks the page or the hourly run), drops duplicate identities
-(first wins, logged once) and keeps nothing between calls.
+broken kit shows as "reporter unavailable", never blanks the page or the hourly run; a reporter that fails mid-stream
+is dropped whole, never kept half), refuses reports carrying another kit's id, drops duplicate identities (first wins,
+logged once) and keeps nothing between calls.
 
 ```php
 <?php
@@ -287,6 +314,7 @@ use Nowo\CredentialHealthContract\CredentialHealthReporterInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Throwable;
+use UnexpectedValueException;
 
 final readonly class CredentialHealthAggregator
 {
@@ -309,19 +337,28 @@ final readonly class CredentialHealthAggregator
         $reports = [];
         $unavailable = [];
         foreach ($this->reporters as $reporter) {
+            $kit = $reporter->kit();
+            $kitReports = [];
             try {
                 foreach ($reporter->report() as $report) {
+                    if ($report->kit !== $kit) {
+                        throw new UnexpectedValueException('A reporter returned a report of another kit.');
+                    }
                     $identity = $report->identity();
-                    if (isset($reports[$identity])) {
+                    if (isset($reports[$identity]) || isset($kitReports[$identity])) {
                         $this->logger->warning('Duplicate credential health report ignored.', ['identity' => $identity]);
                         continue;
                     }
-                    $reports[$identity] = $report;
+                    $kitReports[$identity] = $report;
                 }
             } catch (Throwable $e) {
-                $unavailable[] = $reporter->kit();
-                $this->logger->error('Credential health reporter unavailable.', ['kit' => $reporter->kit(), 'exception' => $e::class]);
+                // Drop this kit's partial output: half a report would hide credentials as "missing".
+                $unavailable[] = $kit;
+                $this->logger->error('Credential health reporter unavailable.', ['kit' => $kit, 'exception' => $e::class]);
+
+                continue;
             }
+            $reports += $kitReports;
         }
 
         return new CredentialHealthSnapshot($reports, $unavailable); // value object, built per call
@@ -368,27 +405,30 @@ contains the refused value.
 
 | Field | Rule |
 |---|---|
-| `key`, `kit`, `provider` | `KEY_PATTERN` `/^[a-z0-9][a-z0-9_.:-]{0,63}$/` |
-| `tenantKey` | null, or 1–64 printable ASCII characters (`TENANT_KEY_PATTERN`) |
-| `label` | 1–120 characters of valid UTF-8; no control, format (bidi) or line/paragraph separator characters; no `@`; no `://`; nothing secret-shaped (below) |
+| `kit`, `provider` | `KEY_PATTERN` `/^[a-z0-9][a-z0-9_.:-]{0,63}$/` |
+| `key` | `KEY_PATTERN`, and nothing secret-shaped (below; `slack.bot_token.default` is fine) |
+| `tenantKey` (report, event, `perTenant` keys) | null, or 1–64 printable ASCII characters (`TENANT_KEY_PATTERN`); no leading or trailing whitespace; no `@`; no `//`; no `SECRET_PREFIX_PATTERN` match. No long-run rule: UUID tenant keys are fine |
+| `label` | 1–120 characters of valid UTF-8; no control, format (bidi) or line/paragraph separator characters; no `@`, `＠` (U+FF20) or `﹫` (U+FE6B); no `//`; nothing secret-shaped (below) |
 | `expiresAt` / `expirySource` | both or neither |
 | `lastFailureAt` / `lastFailureCategory` | both or neither |
 | `lastFailureStatusClass` | requires `lastFailureAt`; `1xx`–`5xx` or `none` |
-| `lastFailureCode` | requires `lastFailureAt`; `CODE_PATTERN` `/^[A-Za-z0-9_.:-]{1,64}$/` (a machine code, never a message) |
+| `lastFailureCode` | requires `lastFailureAt`; `CODE_PATTERN` `/^[A-Za-z0-9_.:-]{1,64}$/` (a machine code, never a message); nothing secret-shaped (`AADSTS7000222`, `invalid_grant` are fine) |
 | `revokedAt` | requires status `revoked` |
 | `source = none` | requires status `unknown`; no `expiresAt`, `lastSuccessAt` or `lastFailureAt` |
 | `manageRoute` | a route name (`ROUTE_PATTERN`), never a URL or a path |
-| `manageRouteParameters` | require `manageRoute`; names `KEY_PATTERN` and not integer-like (`"7"`); values int, or string of at most 128 bytes with no control character, `@`, `://` or secret-shaped content |
+| `manageRouteParameters` | require `manageRoute`; at most 16; names `KEY_PATTERN` and not integer-like (`"7"`), use snake_case (`installation_id`) so they are valid route variables; values int, or a non-empty string of at most 128 bytes with no control character, `@`, `//` or secret-shaped content |
 | Dates | normalised to UTC, second precision |
 
 **Secret-shaped** (a best-effort guard, not a secret scanner): a well-known secret prefix (`SECRET_PREFIX_PATTERN`:
 Slack `xox?-`, `-----BEGIN`, AWS `AKIA…` / `ASIA…` key ids, `sk_live_` / `sk_test_`, GitHub `gh?_`, JWT `eyJ…`), or a
 run of `SECRET_RUN_MIN` (24) or more token characters `[A-Za-z0-9+/=_-]` that contains a digit. That last rule also
-refuses a full GUID: only the last 4 characters of an instance-registered client id may appear.
+refuses a full GUID: only the last 4 characters of an instance-registered client id may appear. Hosts and domain names
+(`acme.example.com`) are **not** detected: kits must not put them in labels.
 
 `CredentialRevokedEvent` applies the same rules to `kit`, `key`, `provider`, `tenantKey` and `code`, and refuses any
 category other than `revoked` or `expired`. `ConnectionHealthCounts` checks `kit` / `provider` (`KEY_PATTERN`), `kind`
-(`KIND_PATTERN`, snake_case), `credentialKeys` (a list of keys), and every tally: exactly one int ≥ 0 per
+(`KIND_PATTERN`, snake_case), `credentialKeys` (a list of distinct keys, same rules as `key`), the `perTenant` keys
+(tenant key rules; any array shape is accepted, so a list would mean tenant keys `"0"`, `"1"`, ...), and every tally: exactly one int ≥ 0 per
 `CredentialStatus` value (stored in case order). A numeric tenant key becomes an int key of `$perTenant` (PHP array
 semantics): cast it with `(string)`.
 

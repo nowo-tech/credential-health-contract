@@ -117,6 +117,10 @@ final class CredentialRevokedEventTest extends TestCase
         yield 'provider' => ['slack-kit', 'k', '', null, null, 'The provider must match'];
         yield 'tenant' => ['slack-kit', 'k', 'slack', '', null, 'tenant key'];
         yield 'code' => ['slack-kit', 'k', 'slack', null, 'token was revoked by user', 'machine code'];
+        yield 'code secret' => ['slack-kit', 'k', 'slack', null, 'xoxb-1', 'machine code'];
+        yield 'key secret' => ['slack-kit', 'xoxb-1', 'slack', null, null, 'must not look like a secret'];
+        yield 'tenant e-mail' => ['slack-kit', 'k', 'slack', 'a@b.c', null, 'tenant key'];
+        yield 'tenant whitespace' => ['slack-kit', 'k', 'slack', 'org ', null, 'tenant key'];
     }
 
     #[DataProvider('refusedFields')]

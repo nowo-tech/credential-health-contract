@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Nowo\CredentialHealthContract\Tests\Fixtures;
 
 use DateTimeImmutable;
+use Nowo\CredentialHealthContract\ConnectionHealthCounts;
+use Nowo\CredentialHealthContract\ConnectionHealthReporterInterface;
 use Nowo\CredentialHealthContract\CredentialHealthReport;
 use Nowo\CredentialHealthContract\CredentialHealthReporterInterface;
 use Nowo\CredentialHealthContract\CredentialKind;
@@ -14,8 +16,9 @@ use Nowo\CredentialHealthContract\FailureCategory;
 
 /**
  * A kit-side reporter as docs/USAGE.md shows it: stateless, reads rows the kit already stores, streams reports.
+ * One class implements both reporter interfaces (their tag constants differ: TAG / CONNECTION_TAG).
  */
-final readonly class ExampleKitReporter implements CredentialHealthReporterInterface
+final readonly class ExampleKitReporter implements CredentialHealthReporterInterface, ConnectionHealthReporterInterface
 {
     /**
      * @param list<array{tenant: string|null, revoked_at: DateTimeImmutable|null, last_success_at: DateTimeImmutable|null, last_failure_at: DateTimeImmutable|null, last_failure: string|null}> $installations
@@ -67,5 +70,16 @@ final readonly class ExampleKitReporter implements CredentialHealthReporterInter
                 revokedAt: $row['revoked_at'],
             );
         }
+    }
+
+    public function connectionCounts(): iterable
+    {
+        yield new ConnectionHealthCounts(
+            $this->kit(),
+            'personal_links',
+            'slack',
+            ['app.client_secret'],
+            ['ok' => 3, 'warning' => 0, 'expired' => 0, 'failing' => 0, 'revoked' => 1, 'unknown' => 0],
+        );
     }
 }

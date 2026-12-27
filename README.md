@@ -36,7 +36,7 @@ composer require nowo-tech/credential-health-contract:^0.1
 | `ExpirySource` | `typed`, `provider`, `derived` |
 | `FailureCategory` | `auth`, `revoked`, `expired`, `quota`, `transport`, `other`; `needsAction()` |
 | `CredentialRevokedEvent` | PSR-14 event (plain object) once per revoked/expired transition; `identity()`, `dedupeKey()` |
-| `ConnectionHealthReporterInterface` | Optional: per-person / per-organisation connections as counts; tag `nowo.connection_health_reporter` |
+| `ConnectionHealthReporterInterface` | Optional: per-person / per-organisation connections as counts; `CONNECTION_TAG` = `nowo.connection_health_reporter` (one class may implement both interfaces) |
 | `ConnectionHealthCounts` | Final readonly, validated tally per status, in total and per tenant |
 | `InvalidCredentialHealthReport` | `InvalidArgumentException` with fixed, value-free messages |
 
@@ -81,7 +81,7 @@ Register it for autoconfiguration in the kit's extension (`registerForAutoconfig
 | Bounded cost | A small constant number of queries per call (target one), never one per tenant or row; stream with a generator. |
 | Complete | Every credential the kit holds, configured or not (`source: none`, `status: unknown` = "not set up"). `(kit, key, tenantKey)` is unique per call. |
 | No secrets, no personal data | No secret value, prefix, suffix, hash or length; no provider message (`lastFailureCode` comes from a per-kit allow-list of machine codes); no host, URL, e-mail, person name or workspace/mailbox address. |
-| Labels | Constants and public, non-personal ids. The last 4 characters of a client id only for an app registered **by the instance itself**, never a tenant's own app id. `@` and `://` are refused, as are secret-shaped values (best-effort guard). |
+| Labels | Words separated by spaces, built from constants and public, non-personal ids, never from keys. The last 4 characters of a client id only for an app registered **by the instance itself**, never a tenant's own app id. `@` (and `＠`, `﹫`) and `//` are refused, as are secret-shaped values (best-effort guard; hosts and domain names are not detected). |
 | No filtering | A reporter never filters by the current user or request: the host filters by permission and tenant. |
 | Broken is a report | `report()` never throws for a broken credential; it may throw only when the kit's own storage is down. |
 | Outcome writes | Kits persisting call outcomes throttle only same-outcome writes (at most once a minute per credential); an outcome change (success → failure, failure → success) is written **immediately**. |
@@ -93,9 +93,10 @@ Register it for autoconfiguration in the kit's extension (`registerForAutoconfig
 
 - **0.x**: a minor may break only with an [UPGRADING](docs/UPGRADING.md) note and a heads-up to hosts. 1.0.0 is
   planned after the second wave of kits (SlackKit, AuthKit, MailKit, TeamsKit) ships against 0.x.
-- **From 1.0**: adding an enum case (`CredentialKind`, `FailureCategory`) or an optional trailing constructor
-  parameter is a minor. Consumers read stored values with `tryFrom()` and fall back (`Other` / `Unknown`), and never
-  use an exhaustive `match` without `default`. Removing or renaming a case, a field or an interface method is a major;
+- **From 1.0**: a new `CredentialKind`, `FailureCategory` or `ExpirySource` case, or an optional trailing constructor
+  parameter, is a minor: consumers read stored values with `tryFrom()` and fall back (`Other`, or treat an unknown
+  expiry source as typed), and never use an exhaustive `match` without `default`. A new `CredentialStatus` or
+  `CredentialSource` case is a **major** (hosts branch on every status and source). Removing or renaming a case, a field or an interface method is a major;
   enum **values** never change. Interfaces gain methods only in a major; new capabilities come as new optional
   interfaces.
 - Kits and hosts require `^0.1` (then `^1.0`).

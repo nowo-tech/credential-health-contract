@@ -8,6 +8,7 @@ use Nowo\CredentialHealthContract\Internal\Guard;
 
 use function array_key_exists;
 use function count;
+use function in_array;
 use function is_array;
 use function is_int;
 use function is_string;
@@ -20,6 +21,9 @@ use function preg_match;
  * Shape of a tally ($totals and every $perTenant entry): every {@see CredentialStatus} value is a key, each an int
  * >= 0, no other key; the keys are stored in the enum's case order. Kits fold Warning into Ok (warning is normally
  * 0); hosts count ok + warning as healthy.
+ *
+ * credentialKeys is a list of distinct keys. perTenant may be any array keyed by tenant key (a list would mean tenant
+ * keys "0", "1", ...); each key follows the tenant key rules of {@see CredentialHealthReport}.
  *
  * Note: PHP turns a numeric-string array key into an int, so a numeric tenant key comes back as an int key of
  * $perTenant; cast it with (string).
@@ -108,7 +112,10 @@ final readonly class ConnectionHealthCounts
             if (!is_string($key)) {
                 throw new InvalidCredentialHealthReport('A credential key must match CredentialHealthReport::KEY_PATTERN.');
             }
-            $list[] = Guard::id($key, 'A credential key must match CredentialHealthReport::KEY_PATTERN.');
+            if (in_array($key, $list, true)) {
+                throw new InvalidCredentialHealthReport('credentialKeys must not contain duplicates.');
+            }
+            $list[] = Guard::key($key, 'A credential key must match CredentialHealthReport::KEY_PATTERN.');
         }
 
         return $list;

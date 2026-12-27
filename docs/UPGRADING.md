@@ -21,5 +21,7 @@ Hosts: require `^0.1`, collect the tagged reporters through one aggregator (see
 
 - **0.x**: a minor release may break; each break is announced here with the steps for kits and hosts, and hosts get a
   heads-up before the release.
-- **From 1.0**: adding an enum case or an optional trailing constructor parameter is a minor; removing or renaming a
-  case, a field or an interface method is a major (announced here). Enum values never change.
+- **From 1.0**: a new `CredentialKind`, `FailureCategory` or `ExpirySource` case, or an optional trailing constructor
+  parameter, is a minor (read stored values with `tryFrom()` and a fallback). A new `CredentialStatus` or
+  `CredentialSource` case is a **major**, as is removing or renaming a case, a field or an interface method
+  (announced here). Enum values never change.

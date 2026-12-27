@@ -171,6 +171,8 @@ final class CredentialHealthReportTest extends TestCase
         yield 'long word without digit' => ['Microsoft-Entra-application-registration secret'];
         yield 'emoji' => ['🔑 Twilio account · auth token'];
         yield 'twenty-three token chars' => ['key ' . str_repeat('a1', 11) . 'b'];
+        yield 'domain (not detected, documented)' => ['Slack app on example.com'];
+        yield 'single slash' => ['Google / Gmail · client secret'];
     }
 
     #[DataProvider('acceptedLabels')]
@@ -193,8 +195,11 @@ final class CredentialHealthReportTest extends TestCase
         yield 'line separator' => ["Slack \u{2028}app", 'control'];
         yield 'e-mail' => ['Gmail · ops@example.com', '"@"'];
         yield 'handle' => ['Slack bot @deploy', '"@"'];
-        yield 'url' => ['Webhook https://hooks.example.com/x', '"://"'];
-        yield 'scheme only' => ['smtp://relay', '"://"'];
+        yield 'url' => ['Webhook https://hooks.example.com/x', '"//"'];
+        yield 'scheme only' => ['smtp://relay', '"//"'];
+        yield 'protocol-relative url' => ['Assets //cdn.example.com', '"//"'];
+        yield 'fullwidth at' => ["Mailbox ops\u{FF20}example.com", '"@"'];
+        yield 'small at' => ["Mailbox ops\u{FE6B}example.com", '"@"'];
         yield 'slack bot token' => ['Slack token xoxb-123', 'secret'];
         yield 'slack app token' => ['xoxa-2-abc', 'secret'];
         yield 'pem block' => ['-----BEGIN PRIVATE KEY', 'secret'];
@@ -230,7 +235,7 @@ final class CredentialHealthReportTest extends TestCase
     public function testLabelWithSchemeSeparatorIsRefusedWithAFixedMessage(): void
     {
         $this->expectException(InvalidCredentialHealthReport::class);
-        $this->expectExceptionMessage('The label must not contain "://" (no URL).');
+        $this->expectExceptionMessage('The label must not contain "//" (no URL).');
 
         self::report(['label' => 'Endpoint https://api.example.com']);
     }
@@ -247,12 +252,21 @@ final class CredentialHealthReportTest extends TestCase
         yield 'key too long' => [['key' => 'a' . str_repeat('b', 64)], 'The key must match'];
         yield 'key with pipe' => [['key' => 'a|b'], 'The key must match'];
         yield 'key leading dash' => [['key' => '-a'], 'The key must match'];
+        yield 'key secret-shaped run' => [['key' => 'app_secret_2f9a8b7c6d5e4f3a2b1c0d'], 'must not look like a secret'];
+        yield 'key slack token' => [['key' => 'xoxb-123'], 'must not look like a secret'];
         yield 'kit with space' => [['kit' => 'slack kit'], 'The kit must match'];
         yield 'provider url' => [['provider' => 'https://slack.com'], 'The provider must match'];
         yield 'tenant empty' => [['tenantKey' => ''], 'tenant key'];
         yield 'tenant too long' => [['tenantKey' => str_repeat('t', 65)], 'tenant key'];
         yield 'tenant non ascii' => [['tenantKey' => 'organización'], 'tenant key'];
         yield 'tenant control' => [['tenantKey' => "a\tb"], 'tenant key'];
+        yield 'tenant e-mail' => [['tenantKey' => 'ops@example.com'], 'tenant key'];
+        yield 'tenant url' => [['tenantKey' => 'https://acme.example'], 'tenant key'];
+        yield 'tenant path' => [['tenantKey' => 'a//b'], 'tenant key'];
+        yield 'tenant leading space' => [['tenantKey' => ' org-1'], 'tenant key'];
+        yield 'tenant trailing space' => [['tenantKey' => 'org-1 '], 'tenant key'];
+        yield 'tenant slack token' => [['tenantKey' => 'xoxb-1-2'], 'tenant key'];
+        yield 'tenant stripe key' => [['tenantKey' => 'sk_live_abc'], 'tenant key'];
         yield 'expiresAt without source' => [['expiresAt' => $at], 'expiresAt and expirySource'];
         yield 'source without expiresAt' => [['expirySource' => ExpirySource::Typed], 'expiresAt and expirySource'];
         yield 'failure without category' => [['lastFailureAt' => $at], 'lastFailureAt and lastFailureCategory'];
@@ -262,6 +276,8 @@ final class CredentialHealthReportTest extends TestCase
         yield 'status class 6xx' => [['lastFailureAt' => $at, 'lastFailureCategory' => FailureCategory::Auth, 'lastFailureStatusClass' => '6xx'], 'lastFailureStatusClass must be'];
         yield 'code without failure' => [['lastFailureCode' => 'invalid_auth'], 'lastFailureCode requires lastFailureAt'];
         yield 'code is a message' => [['lastFailureAt' => $at, 'lastFailureCategory' => FailureCategory::Auth, 'lastFailureCode' => 'Invalid client secret provided'], 'machine code'];
+        yield 'code secret-shaped run' => [['lastFailureAt' => $at, 'lastFailureCategory' => FailureCategory::Auth, 'lastFailureCode' => 'AbCdEfGh1234567890AbCdEfGh'], 'machine code'];
+        yield 'code slack token' => [['lastFailureAt' => $at, 'lastFailureCategory' => FailureCategory::Auth, 'lastFailureCode' => 'xoxp-123'], 'machine code'];
         yield 'code too long' => [['lastFailureAt' => $at, 'lastFailureCategory' => FailureCategory::Auth, 'lastFailureCode' => str_repeat('A', 65)], 'machine code'];
         yield 'revokedAt not revoked' => [['revokedAt' => $at], 'revokedAt must have status revoked'];
         yield 'none not unknown' => [['source' => CredentialSource::None], 'source none must have status unknown'];
@@ -281,6 +297,9 @@ final class CredentialHealthReportTest extends TestCase
         yield 'param value url' => [['manageRoute' => 'r', 'manageRouteParameters' => ['next' => 'https://x']], 'parameter value is not allowed'];
         yield 'param value token' => [['manageRoute' => 'r', 'manageRouteParameters' => ['t' => 'xoxb-1-2']], 'parameter value is not allowed'];
         yield 'param value control' => [['manageRoute' => 'r', 'manageRouteParameters' => ['t' => "a\nb"]], 'parameter value is not allowed'];
+        yield 'param value empty' => [['manageRoute' => 'r', 'manageRouteParameters' => ['tab' => '']], 'parameter value is not allowed'];
+        yield 'param value protocol-relative' => [['manageRoute' => 'r', 'manageRouteParameters' => ['next' => '//evil.example']], 'parameter value is not allowed'];
+        yield 'too many params' => [['manageRoute' => 'r', 'manageRouteParameters' => self::params(17)], 'At most 16'];
         yield 'param value too long' => [['manageRoute' => 'r', 'manageRouteParameters' => ['t' => str_repeat('a', 129)]], 'parameter value is not allowed'];
     }
 
@@ -300,18 +319,44 @@ final class CredentialHealthReportTest extends TestCase
     {
         $at     = new DateTimeImmutable('2026-12-27 10:00:00 UTC');
         $report = self::report([
-            'key'                    => '0' . str_repeat('a', 63),
+            'key'                    => '0' . str_repeat('ab.', 21),
             'tenantKey'              => str_repeat('~', 64),
             'lastFailureAt'          => $at,
             'lastFailureCategory'    => FailureCategory::Transport,
             'lastFailureStatusClass' => 'none',
             'lastFailureCode'        => str_repeat('Z', 64),
             'manageRoute'            => 'app_admin:credentials',
-            'manageRouteParameters'  => ['tab' => '', 'page' => -1, 'slug' => str_repeat('b', 128)],
+            'manageRouteParameters'  => ['tab' => 'a', 'page' => -1, 'slug' => str_repeat('b', 128)],
         ]);
 
         self::assertSame('none', $report->lastFailureStatusClass);
-        self::assertSame(['tab' => '', 'page' => -1, 'slug' => str_repeat('b', 128)], $report->manageRouteParameters);
+        self::assertSame(['tab' => 'a', 'page' => -1, 'slug' => str_repeat('b', 128)], $report->manageRouteParameters);
+    }
+
+    public function testAcceptedIdsAndCodes(): void
+    {
+        $at = new DateTimeImmutable('2026-12-27 10:00:00 UTC');
+        foreach (['AADSTS7000222', 'invalid_grant', 'AADSTS700016', 'token_revoked'] as $code) {
+            self::assertSame($code, self::report(['lastFailureAt' => $at, 'lastFailureCategory' => FailureCategory::Auth, 'lastFailureCode' => $code])->lastFailureCode);
+        }
+        self::assertSame('slack.bot_token.default', self::report(['key' => 'slack.bot_token.default'])->key);
+        self::assertSame('social.microsoft.entra_common', self::report(['key' => 'social.microsoft.entra_common'])->key);
+        // UUID tenant keys are legitimate (no long-run rule on tenant keys).
+        self::assertSame('3f2504e0-4f89-41d3-9a0c-0305e82c3301', self::report(['tenantKey' => '3f2504e0-4f89-41d3-9a0c-0305e82c3301'])->tenantKey);
+        self::assertCount(16, self::report(['manageRoute' => 'r', 'manageRouteParameters' => self::params(16)])->manageRouteParameters);
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    private static function params(int $count): array
+    {
+        $params = [];
+        for ($i = 1; $i <= $count; ++$i) {
+            $params['p' . $i] = $i;
+        }
+
+        return $params;
     }
 
     public function testExceptionIsAnInvalidArgumentException(): void

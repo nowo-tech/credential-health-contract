@@ -6,6 +6,7 @@ namespace Nowo\CredentialHealthContract;
 
 use DateTimeImmutable;
 use Nowo\CredentialHealthContract\Internal\Guard;
+use SensitiveParameter;
 
 use function hash;
 
@@ -48,16 +49,19 @@ final readonly class CredentialRevokedEvent
      */
     public function __construct(
         string $kit,
+        #[SensitiveParameter]
         string $key,
         string $provider,
         public CredentialKind $kind,
+        #[SensitiveParameter]
         ?string $tenantKey,
         DateTimeImmutable $revokedAt,
         public FailureCategory $category,
+        #[SensitiveParameter]
         ?string $code = null,
     ) {
         $this->kit       = Guard::id($kit, 'The kit must match CredentialHealthReport::KEY_PATTERN.');
-        $this->key       = Guard::id($key, 'The key must match CredentialHealthReport::KEY_PATTERN.');
+        $this->key       = Guard::key($key, 'The key must match CredentialHealthReport::KEY_PATTERN and must not look like a secret.');
         $this->provider  = Guard::id($provider, 'The provider must match CredentialHealthReport::KEY_PATTERN.');
         $this->tenantKey = Guard::tenantKey($tenantKey);
         if ($category !== FailureCategory::Revoked && $category !== FailureCategory::Expired) {
