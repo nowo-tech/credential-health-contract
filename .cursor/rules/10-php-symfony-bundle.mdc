@@ -1,0 +1,13 @@
+---
+description: PHP rules for the credential health contract library
+globs:
+  - "src/**/*.php"
+  - "tests/**/*.php"
+alwaysApply: false
+---
+
+- Target PHP `>=8.2 <8.7` (see `composer.json`). No runtime dependency beyond PHP: no Symfony, no Doctrine, no PSR packages in `require` (`psr/event-dispatcher` is only suggested).
+- `src/` holds the public contract only: the reporter interfaces, `CredentialHealthReport`, `ConnectionHealthCounts`, `CredentialRevokedEvent`, the enums and `InvalidCredentialHealthReport` (plus the `@internal` `Internal\Guard`). Adding or changing a public signature is a SemVer decision (README "Versioning").
+- Every PHP file starts with `declare(strict_types=1);`. Value objects are `final readonly`, validated in the constructor, with fixed exception messages that never echo the value.
+- No mutable static state (FrankenPHP worker mode, kernel reset false): PHPStan FrankenPHP rulesets and `composer igor` must stay clean.
+- Implementations (kits) and aggregators (hosts) live in other packages, never here; no DI code.
