@@ -20,7 +20,7 @@
 
 - A **kit** (SlackKit, AuthKit, MailKit, TeamsKit, ...) implements `CredentialHealthReporterInterface`, and optionally
   `ConnectionHealthReporterInterface`, and dispatches `CredentialRevokedEvent`.
-- A **host** (Symfony Beacon) collects every tagged reporter, maps each report to its own rows, evaluates, shows and
+- A **host** collects every tagged reporter, maps each report to its own rows, evaluates, shows and
   alerts. Call figures (24 h / 7 d / error %) are **not** part of this contract: they come from HttpLog's read port,
   linked by the host's own provider map.
 
@@ -180,7 +180,7 @@ if ($config['health']['enabled']) {
 
 ### Status semantics
 
-Recommended thresholds (the host may recompute from the raw fields; Beacon does):
+Recommended thresholds (the host may recompute from the raw fields; the reference host does):
 
 1. `revoked` if `revokedAt` is set;
 2. else `expired` if `expiresAt <= now`, or the last failure has category `expired` and is newer than the last success;
@@ -368,7 +368,7 @@ final readonly class CredentialHealthAggregator
 
 Then the host:
 
-- maps `(kit, key)` to its own row (Beacon: a host map to readiness row ids); unmapped reports are ignored;
+- maps `(kit, key)` to its own row (for example a host map to readiness row ids); unmapped reports are ignored;
 - shows `tenantKey = null` reports as instance rows and tenant reports only to people allowed to see that tenant
   (the host maps the opaque key back to its organisation);
 - recomputes its own status from the raw fields if it wants (`lastOutcomeFailed()`, `expiresAt`, `revokedAt`, ...);

@@ -21,7 +21,7 @@ Everyone taking part in this project follows the [Code of Conduct](../CODE_OF_CO
 
 Only what a kit and a host must agree on to exchange credential health: the reporter interfaces, the report and
 counts value objects, the enums and the revocation event. Implementations live in the kits (SlackKit, AuthKit,
-MailKit, ...); aggregation, evaluation and alerting live in the host (Symfony Beacon). No DI code, no persistence.
+MailKit, ...); aggregation, evaluation and alerting live in the host. No DI code, no persistence.
 
 If a change would add a `require` entry, it is almost certainly in the wrong repository.
 

@@ -7,7 +7,7 @@
 A framework-free **credential health contract** shared by nowo-tech kits and their hosts. A kit (SlackKit, AuthKit,
 MailKit, ...) tells the host what it knows about the **third-party credentials** it uses (an app's client secret, a
 bot token, a signing secret, an API key): where the value comes from, when it expires, when it last worked or failed
-and why, and whether the provider revoked it. The host (Symfony Beacon's *Integration credentials health* page and its
+and why, and whether the provider revoked it. The host (the host application's *Integration credentials health* page and its
 hourly check) collects every kit's reports and decides what to show and whom to alert.
 
 **No dependencies beyond PHP**: no Symfony, no Doctrine, no PSR package (`psr/event-dispatcher` is only suggested).
