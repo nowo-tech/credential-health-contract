@@ -18,7 +18,7 @@ and the value objects refuse the obvious mistakes.
 
 This bundle is **FrankenPHP worker mode friendly**.
 
-The package only holds immutable value objects and no static state.
+Its value objects are immutable and the package keeps no static state.
 
 ## Installation
 
