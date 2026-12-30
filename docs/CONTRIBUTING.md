@@ -5,12 +5,17 @@ Thanks for helping. This package is deliberately small: the credential health co
 
 ## Table of contents
 
+- [Code of Conduct](#code-of-conduct)
 - [What belongs here](#what-belongs-here)
 - [Getting started](#getting-started)
 - [Quality gates](#quality-gates)
 - [Backward compatibility](#backward-compatibility)
 - [Commits and pull requests](#commits-and-pull-requests)
 - [Cursor Agent chat](#cursor-agent-chat)
+
+## Code of Conduct
+
+Everyone taking part in this project follows the [Code of Conduct](../CODE_OF_CONDUCT.md).
 
 ## What belongs here
 
