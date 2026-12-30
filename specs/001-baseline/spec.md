@@ -3,6 +3,8 @@
 **Feature Branch**: `001-baseline`
 **Created**: 2026-12-27
 **Status**: Implemented (0.1.0)
+**Code inventory**: [`code-inventory.md`](code-inventory.md)  
+**Integrator specification**: [`docs/SPEC-DRIVEN-DEVELOPMENT.md`](../../docs/SPEC-DRIVEN-DEVELOPMENT.md) (integrator docs: [installation](../../docs/INSTALLATION.md), [configuration](../../docs/CONFIGURATION.md), [usage](../../docs/USAGE.md))  
 **Input**: host application spec 331 *Integration credentials health*, block D (FR-025 – FR-027, T018 – T027); design
 `contract-credential-health-0.1` approved 2026-12-27 (Q-CH-1..12 as recommended + Revision 1).
 
@@ -69,6 +71,18 @@ and the broken kit is listed as unavailable; **Given** two reports with the same
 
 The package has no bundle or dependency injection code, controllers, forms, Twig templates, commands, assets or
 translations, so there are no requirements for those domains.
+
+## Key entities
+
+- **`CredentialHealthReport`**: what a kit knows about one credential, without the secret.
+- **`ConnectionHealthCounts`**: per-person connections as counts by status.
+- **`CredentialRevokedEvent`**: the revocation or expiry of a credential, with a de-duplication key.
+- **Reporters**: `CredentialHealthReporterInterface` and `ConnectionHealthReporterInterface`, implemented by the kits.
+
+## Assumptions
+
+- The host application collects the reporters, aggregates their reports and decides what to alert.
+- Kits keep their own record of the last success and failure; the contract stores nothing.
 
 ## Success Criteria
 
