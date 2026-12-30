@@ -3,7 +3,7 @@
 **Feature Branch**: `001-baseline`
 **Created**: 2026-12-27
 **Status**: Implemented (0.1.0)
-**Input**: Symfony Beacon spec 331 *Integration credentials health*, block D (FR-025 – FR-027, T018 – T027); design
+**Input**: host application spec 331 *Integration credentials health*, block D (FR-025 – FR-027, T018 – T027); design
 `contract-credential-health-0.1` approved 2026-12-27 (Q-CH-1..12 as recommended + Revision 1).
 
 ## Summary
