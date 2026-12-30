@@ -14,9 +14,11 @@ hourly check) collects every kit's reports and decides what to show and whom to 
 **No secrets**: a report never carries a secret value, a fragment of one, a provider message, a URL or personal data,
 and the value objects refuse the obvious mistakes.
 
-![FrankenPHP friendly](docs/images/frankenphp-friendly.png)
+![FrankenPHP Friendly Worker Mode](docs/images/frankenphp-friendly.png)
 
-This package is **FrankenPHP worker mode friendly**: immutable value objects, no static state.
+This bundle is **FrankenPHP worker mode friendly**.
+
+Its value objects are immutable and the package keeps no static state.
 
 ## Installation
 
@@ -120,6 +122,7 @@ Register it for autoconfiguration in the kit's extension (`registerForAutoconfig
 
 - [PSR evaluation (REQ-CS-007)](docs/PSR.md)
 - [Branching](docs/BRANCHING.md)
+- [GitHub Actions CI requirements](docs/GITHUB_CI.md)
 
 ## Tests and coverage
 

@@ -38,23 +38,60 @@ and the broken kit is listed as unavailable; **Given** two reports with the same
 
 ## Requirements
 
+### Kit reporting
+
 - **FR-001**: `CredentialHealthReporterInterface::report()` is stateless, makes no outbound call, has bounded cost,
   never filters by the current user and never throws for a broken credential.
+- **FR-007**: Kits throttle same-outcome writes to one a minute per credential and write outcome changes immediately
+  (documented kit obligation).
+
+### Report value object and labels
+
 - **FR-002**: `CredentialHealthReport` validates every field (README / USAGE "Validation rules"), normalises dates to
   UTC seconds, and refuses labels with `@`, `//`, control characters or secret-shaped values.
 - **FR-003**: `lastOutcomeFailed()` is true when the failure is at least as recent as the last success (failure wins a
   tie) or there is no success.
-- **FR-004**: `CredentialStatus` has six cases including `expired`; enum values are stable.
-- **FR-005**: `CredentialRevokedEvent` accepts only categories revoked/expired; `dedupeKey()` =
-  `sha256(identity|revokedAt Y-m-d\TH:i:s\Z)`.
-- **FR-006**: `ConnectionHealthCounts` tallies have exactly one int ≥ 0 per `CredentialStatus` value.
-- **FR-007**: Kits throttle same-outcome writes to one a minute per credential and write outcome changes immediately
-  (documented kit obligation).
 - **FR-008**: The label may contain the last 4 characters of a client id only for an instance-registered app
   (documented kit obligation; full GUIDs refused by the constructor).
+
+### Statuses and enums
+
+- **FR-004**: `CredentialStatus` has six cases including `expired`; enum values are stable.
+
+### Revocation event
+
+- **FR-005**: `CredentialRevokedEvent` accepts only categories revoked/expired; `dedupeKey()` =
+  `sha256(identity|revokedAt Y-m-d\TH:i:s\Z)`.
+
+### Connection counts
+
+- **FR-006**: `ConnectionHealthCounts` tallies have exactly one int ≥ 0 per `CredentialStatus` value.
+
+The package has no bundle or dependency injection code, controllers, forms, Twig templates, commands, assets or
+translations, so there are no requirements for those domains.
 
 ## Success Criteria
 
 - **SC-001**: 100% line and method coverage of `src/` (CI gate).
 - **SC-002**: PHPStan level max, PHP-CS-Fixer, Rector and Igor clean.
 - **SC-003**: `require` contains `php` only.
+- **SC-004**: The [code inventory](code-inventory.md) maps all 12 files of `git ls-files src` to a requirement.
+
+## Non-goals
+
+- Implementations of the reporters: they live in the kits.
+- Aggregation, evaluation and alerting: they live in the host application.
+- Dependency injection code and persistence.
+- Calls to credential providers.
+- Secret scanning: the label and value guards are best effort and do not detect hosts or domain names.
+
+## Validation commands
+
+```bash
+composer validate --strict
+composer qa
+composer test-coverage-100
+composer rector-dry
+composer igor
+git ls-files src | wc -l   # must equal the inventory total (12)
+```
